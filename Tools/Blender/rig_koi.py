@@ -142,7 +142,14 @@ if src and os.path.exists(src):
     if len(mats) == 3:
         me.materials[0] = mats['M_Koi_Kohaku_Body']; me.materials[1] = mats['M_Koi_Kohaku_Fin']; me.materials[2] = mats['M_Koi_Eye_Wet']
 
-result = {'bones': len(arm_data.bones), 'groups': len(mesh_ob.vertex_groups), 'action': swim.name}
+# ---------- F6: jaw bone + remaining clips (Swim_Fast, Idle_Hover, Eat_Surface, Weak_Drift) ----------
+clips_py = os.path.join(HERE, 'clips_koi.py')
+if os.path.exists(clips_py):
+    gc = {'__name__': 'koi_clips'}
+    exec(open(clips_py, encoding='utf-8').read(), gc)
+
+result = {'bones': len(arm_data.bones), 'groups': len(mesh_ob.vertex_groups), 'action': swim.name,
+          'actions': [a.name for a in bpy.data.actions]}
 
 # ---------- save / export ----------
 if G.get('OUT_BLEND'):
@@ -151,7 +158,7 @@ if G.get('OUT_FBX'):
     bpy.ops.object.select_all(action='DESELECT'); arm.select_set(True); mesh_ob.select_set(True)
     bpy.ops.export_scene.fbx(filepath=G['OUT_FBX'], use_selection=True, apply_scale_options='FBX_SCALE_ALL',
                              axis_forward='-Z', axis_up='Y', add_leaf_bones=False, bake_anim=True,
-                             bake_anim_use_all_actions=False, bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True)
+                             bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True)
 
 # ---------- optional turntable-free motion preview video ----------
 if G.get('DO_VIDEO') and G.get('OUT_VIDEO'):
