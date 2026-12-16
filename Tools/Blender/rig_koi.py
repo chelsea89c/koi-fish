@@ -98,6 +98,10 @@ AMP = [0.035, 0.025, 0.035, 0.05, 0.065, 0.085, 0.11, 0.14, 0.19, 0.24]   # rad,
 PHASE = 0.62                                                              # wave lag per bone
 
 def make_action(name, frames, amp_scale, fin_amp):
+    # drop any earlier copies (name, name.001, ...) so re-runs never pile up duplicate clips
+    for a in [a for a in bpy.data.actions if a.name == name or a.name.startswith(name + '.')]:
+        a.use_fake_user = False
+        bpy.data.actions.remove(a)
     act = bpy.data.actions.new(name); act.use_fake_user = True
     arm.animation_data_create(); arm.animation_data.action = act
     for pb in arm.pose.bones: pb.rotation_mode = 'XYZ'
@@ -127,7 +131,7 @@ def make_action(name, frames, amp_scale, fin_amp):
     return act
 
 swim = make_action('Koi_Swim_Slow', FR, 1.0, 0.22)
-scene.frame_start, scene.frame_end = 1, FR
+scene.frame_start, scene.frame_end = 1, FR + 1   # last frame == first, so the exported take loops seamlessly
 
 # ---------- optional preview material (Kohaku) ----------
 src = G.get('PREVIEW_MAT_BLEND')
@@ -147,7 +151,7 @@ if G.get('OUT_FBX'):
     bpy.ops.object.select_all(action='DESELECT'); arm.select_set(True); mesh_ob.select_set(True)
     bpy.ops.export_scene.fbx(filepath=G['OUT_FBX'], use_selection=True, apply_scale_options='FBX_SCALE_ALL',
                              axis_forward='-Z', axis_up='Y', add_leaf_bones=False, bake_anim=True,
-                             bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True)
+                             bake_anim_use_all_actions=False, bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True)
 
 # ---------- optional turntable-free motion preview video ----------
 if G.get('DO_VIDEO') and G.get('OUT_VIDEO'):
