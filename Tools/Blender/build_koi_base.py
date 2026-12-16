@@ -10,9 +10,15 @@ scene.unit_settings.system = 'METRIC'; scene.unit_settings.scale_length = 1.0
 
 Y0, Y1 = -0.25, 0.17          # nose .. tail peduncle (body length 0.42 m, total ~0.52 m)
 W = 0.05                     # max half-width
-N, M = 40, 24                 # rings, verts per ring
+N, M = 46, 24                 # rings, verts per ring
 
+TC = 0.05                     # blunt, rounded snout (koi have no pointed nose)
 def halfw(t):
+    if 0 < t < TC:
+        return _halfw(TC) * math.sqrt(1 - (1 - t / TC) ** 2)
+    return _halfw(t)
+
+def _halfw(t):
     if t <= 0.36:
         x = t / 0.36
         return W * (0.18 + 0.82 * math.sin(math.pi / 2 * x) ** 0.75) if t > 0 else 0.0
@@ -22,8 +28,9 @@ def halfw(t):
 def halfh(t):  # taller than wide, slightly
     return (1.05 + 0.15 * min(1, t / 0.4)) * halfw(t)
 
-def zc(t):     # back line higher than belly, gentle
-    return 0.12 * halfh(t)
+def zc(t):     # back line higher than belly; head slopes down to the snout
+    d = max(0.0, 1 - t / 0.16)
+    return 0.12 * halfh(t) - 0.010 * d * d
 
 def ypos(t): return Y0 + (Y1 - Y0) * t
 
@@ -39,7 +46,7 @@ def add_face(vs, uvs, mi):
     return f
 
 # ---------- body ----------
-ts = [(i / N) ** 1.15 for i in range(N + 1)]
+ts = [(i / N) ** 1.3 for i in range(N + 1)]   # denser rings at the head
 rings = []
 for i, t in enumerate(ts):
     if i == 0:
@@ -136,6 +143,39 @@ ar = [bodypt(t, 0.0, 0.97) for t in (0.74, 0.80, 0.85)]
 fin(ar, [(0, ypos(0.76), ar[0][2] - 0.020), (0, ypos(0.83), ar[1][2] - 0.016), (0, ypos(0.87), ar[2][2] - 0.002)],
     2, 6, (0.85, 0.87, 1.0, 1.0))
 
+# ---------- mouth: fleshy lip ring, terminal and angled slightly down (protrusible koi mouth) ----------
+def mouth():
+    tip = Vector((0, Y0, zc(0)))
+    c = tip + Vector((0, -0.0010, -0.0080))            # mouth sits at the front underside of the snout
+    nrm = Vector((0, -1, -0.40)).normalized()        # opening faces forward and a little down
+    ax = Vector((1, 0, 0)); ay = nrm.cross(ax).normalized()
+    RX, RY, TR = 0.0078, 0.0042, 0.0021              # mouth half-width, half-height, lip thickness
+    U, V = 20, 8
+    grid = []
+    for i in range(U):
+        a = 2 * math.pi * i / U
+        ctr = c + ax * (RX * math.cos(a)) + ay * (RY * math.sin(a))
+        out = (ax * (math.cos(a) / RX) + ay * (math.sin(a) / RY)).normalized()
+        row = []
+        for j in range(V):
+            b = 2 * math.pi * j / V
+            row.append(bm.verts.new(ctr + out * (TR * math.cos(b)) + nrm * (TR * 1.1 * math.sin(b))))
+        grid.append(row)
+    for i in range(U):
+        for j in range(V):
+            i2, j2 = (i + 1) % U, (j + 1) % V
+            # lips sample the white, scale-free snout area of the body texture
+            add_face([grid[i][j], grid[i2][j], grid[i2][j2], grid[i][j2]],
+                     [(0.02, 0.004), (0.03, 0.004), (0.03, 0.008), (0.02, 0.008)], 0)
+    # dark throat, recessed inside the lips
+    inner = [bm.verts.new(c + ax * (RX * 0.85 * math.cos(2 * math.pi * i / U)) + ay * (RY * 0.8 * math.sin(2 * math.pi * i / U)) + nrm * 0.0008)
+             for i in range(U)]
+    back = bm.verts.new(c - nrm * 0.003)
+    for i in range(U):
+        add_face([inner[(i + 1) % U], inner[i], back], [(0.021, 0.001), (0.029, 0.001), (0.025, 0.009)], 2)
+    return c, ax, ay, nrm, RX, RY
+MC, MAX, MAY, MN, MRX, MRY = mouth()
+
 # ---------- barbels: 2 pairs of thin 3-sided cones ----------
 def cone(base, tip, r, box):
     d = (Vector(tip) - Vector(base)).normalized()
@@ -146,10 +186,11 @@ def cone(base, tip, r, box):
     for k in range(3):
         add_face([ring[k], ring[(k + 1) % 3], tv], [(box[0], box[1]), (box[2], box[1]), (box[2], box[3])], 1)
 for side in (1, -1):
-    m = Vector(bodypt(0.02, math.pi * 0.30, 0.95)); m.x *= side
-    cone(tuple(m), (m.x + side * 0.006, m.y - 0.004, m.z - 0.008), 0.0008, (0.0, 0.0, 0.01, 0.01))
-    m2 = Vector(bodypt(0.045, math.pi * 0.36, 0.95)); m2.x *= side
-    cone(tuple(m2), (m2.x + side * 0.010, m2.y - 0.002, m2.z - 0.010), 0.0009, (0.0, 0.0, 0.01, 0.01))
+    # short upper pair on the upper lip, longer pair at the mouth corners
+    m = MC + MAX * (side * MRX * 0.75) + MAY * (MRY * 1.05)
+    cone(tuple(m), tuple(m + Vector((side * 0.003, -0.002, -0.004))), 0.0005, (0.0, 0.0, 0.01, 0.01))
+    m2 = MC + MAX * (side * MRX * 1.12)
+    cone(tuple(m2), tuple(m2 + Vector((side * 0.005, 0.002, -0.008))), 0.0006, (0.0, 0.0, 0.01, 0.01))
 
 me = bpy.data.meshes.new('SK_Koi_Base')
 bm.to_mesh(me); bm.free()
