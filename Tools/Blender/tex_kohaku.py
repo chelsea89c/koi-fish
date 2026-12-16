@@ -1,0 +1,150 @@
+"""F4 – Kohaku textures on the shared koi UV, generated inside Blender.
+
+Outputs (TEX_DIR): T_Koi_Kohaku_01_BaseColor.png (RGBA, alpha = fin opacity),
+T_Koi_Kohaku_01_Normal.png (tangent space, OpenGL / Unity convention),
+T_Koi_Kohaku_01_Mask.png (Unity URP MetallicGloss: R = metallic, A = smoothness).
+Then builds M_Koi_Kohaku_01_Body / _Fin on SK_Koi_Base if that object exists.
+
+UV layout (from build_koi_base.py): body v 0..0.70 (v = 0.70 * t, t 0 nose .. 1 tail),
+u = angle around the body (0 belly, 0.5 back); fins in v 0.72..1, each fin a box whose
+rows run root (bottom) -> edge (top).
+"""
+import bpy, os, math
+import numpy as np
+
+G = globals()
+TEX_DIR = G.get('TEX_DIR') or os.path.join(os.path.dirname(bpy.data.filepath or '.'), 'textures')
+RES = int(G.get('RES', 2048))
+os.makedirs(TEX_DIR, exist_ok=True)
+
+v, u = np.mgrid[0:RES, 0:RES].astype(np.float32) / (RES - 1)
+t = v / 0.70
+body = v < 0.70
+fins = v >= 0.72
+
+def vnoise(scale, seed, sx=None):
+    r = np.random.default_rng(seed)
+    sx = sx or scale
+    n = r.random((scale + 3, sx + 3)).astype(np.float32)
+    xs = u * sx; ys = v * scale
+    x0 = xs.astype(np.int32); y0 = ys.astype(np.int32); fx = xs - x0; fy = ys - y0
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
+    a = n[y0, x0]; b = n[y0, x0 + 1]; c = n[y0 + 1, x0]; d = n[y0 + 1, x0 + 1]
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+def fbm(seed, base=8, oct=4):
+    out = np.zeros_like(u); amp = 0.5; s = base
+    for i in range(oct):
+        out += amp * vnoise(s, seed + i); amp *= 0.5; s *= 2
+    return out
+
+# ---------------- scales (height field on the body) ----------------
+ROWS, COLS = 68.0, 38.0                      # scale rows per unit v, scales around the body
+cy = v * ROWS
+row = np.floor(cy)
+cx = u * COLS + 0.5 * (row % 2)
+fx = (cx - np.floor(cx)) - 0.5
+fy = cy - row                                # 0 at the scale's free (rear) edge .. 1 under the next scale
+rr = np.sqrt((fx * 1.15) ** 2 + (fy * 0.9 + 0.05) ** 2)          # round scale whose free edge faces the tail
+dome = np.clip(np.cos(np.minimum(rr, 1.0) * math.pi / 2), 0, 1)
+headfade = np.clip((t - 0.15) / 0.06, 0, 1)                       # koi heads have no scales
+scale_h = np.where(body, dome * headfade, 0.0)
+scale_edge = np.where(body, np.clip(1 - np.abs(rr - 0.62) / 0.08, 0, 1) * headfade, 0.0)
+
+# ---------------- hi (red) patches: crisp rear edge (kiwa), soft front edge (sashi) ----------------
+def hi_patch(cu, ct, ru, rt, seed):
+    n = vnoise(14, 100 + seed) - 0.5
+    d = np.sqrt(((u - cu) / ru) ** 2 + ((t - ct) / rt) ** 2) + n * 0.35
+    front = t < ct                                # toward the head
+    soft = np.where(front, 0.16, 0.035)
+    m = np.clip((1 - d) / soft, 0, 1)
+    # sashi: white scale tips overlapping the front of the red
+    m = np.where(front, m * (1 - 0.45 * scale_edge * (1 - m)), m)
+    return m * body
+
+hi = np.maximum.reduce([hi_patch(0.5, 0.055, 0.11, 0.045, 1),
+                        hi_patch(0.50, 0.34, 0.19, 0.13, 2),
+                        hi_patch(0.47, 0.66, 0.15, 0.10, 3)])
+# keep the belly white
+belly = np.clip((np.abs(u - 0.5) - 0.30) / 0.06, 0, 1)
+hi = hi * (1 - belly)
+
+WHITE = np.array([0.93, 0.915, 0.875], np.float32)
+RED = np.array([0.74, 0.07, 0.035], np.float32)
+var = fbm(5, 6)[..., None]
+white = WHITE * (0.96 + 0.06 * var) - 0.015 * scale_edge[..., None]
+red = RED * (0.88 + 0.22 * var) * (1 - 0.10 * scale_edge[..., None]) + np.array([0.05, 0.0, 0.0]) * scale_h[..., None]
+col = white * (1 - hi[..., None]) + red * hi[..., None]
+# faint lateral line + slightly darker back of the head
+lat = np.exp(-((np.abs(u - 0.5) - 0.25) / 0.004) ** 2) * body * (t > 0.15) * (t < 0.95)
+col *= (1 - 0.06 * lat)[..., None]
+
+# ---------------- fins: rays + opacity fading to the edge ----------------
+rowf = np.clip((v - 0.72) / 0.28, 0, 1)                       # root 0 .. edge 1 (within each box)
+rays = 0.5 + 0.5 * np.cos(u * 2 * math.pi * 90)                 # fine rays across every fin box
+rays = rays ** 3
+fin_col = WHITE * (0.97 - 0.05 * rays[..., None]) + 0.02 * var
+col = np.where(fins[..., None], fin_col, col)
+alpha = np.ones_like(u)
+alpha = np.where(fins, np.clip(0.92 - 0.62 * rowf ** 1.3 + 0.12 * rays, 0.18, 1.0), alpha)
+
+# ---------------- normal map ----------------
+h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0)
+gy, gx = np.gradient(h)
+s = 1.6
+nx, ny, nz = -gx * s * RES / 512, -gy * s * RES / 512, np.ones_like(h)
+ln = np.sqrt(nx ** 2 + ny ** 2 + nz ** 2)
+normal = np.stack([nx / ln, ny / ln, nz / ln], -1) * 0.5 + 0.5
+
+# ---------------- mask: R metallic, A smoothness ----------------
+smooth = np.where(body, 0.72 - 0.18 * scale_edge - 0.05 * var[..., 0], 0.55)
+mask = np.zeros((RES, RES, 4), np.float32); mask[..., 3] = smooth
+
+def save(name, rgb, a=None, colorspace='sRGB'):
+    path = os.path.join(TEX_DIR, name + '.png')
+    if name in bpy.data.images: bpy.data.images.remove(bpy.data.images[name])
+    im = bpy.data.images.new(name, RES, RES, alpha=True)
+    im.colorspace_settings.name = colorspace
+    px = np.ones((RES, RES, 4), np.float32)
+    px[..., :3] = np.clip(rgb[..., :3], 0, 1)
+    if a is not None: px[..., 3] = np.clip(a, 0, 1)
+    im.pixels.foreach_set(px.ravel())
+    im.filepath_raw = path; im.file_format = 'PNG'; im.save()
+    return im
+
+img_base = save('T_Koi_Kohaku_01_BaseColor', col, alpha)
+img_nrm = save('T_Koi_Kohaku_01_Normal', normal, None, 'Non-Color')
+img_mask = save('T_Koi_Kohaku_01_Mask', mask[..., :3], mask[..., 3], 'Non-Color')
+
+# ---------------- materials ----------------
+def build_mat(name, fin):
+    if name in bpy.data.materials: bpy.data.materials.remove(bpy.data.materials[name])
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree; n = nt.nodes; l = nt.links; b = n['Principled BSDF']
+    tb = n.new('ShaderNodeTexImage'); tb.image = img_base
+    tn = n.new('ShaderNodeTexImage'); tn.image = img_nrm
+    tm = n.new('ShaderNodeTexImage'); tm.image = img_mask
+    nm = n.new('ShaderNodeNormalMap'); nm.inputs['Strength'].default_value = 0.45
+    inv = n.new('ShaderNodeMath'); inv.operation = 'SUBTRACT'; inv.inputs[0].default_value = 1.0
+    l.new(tb.outputs['Color'], b.inputs['Base Color'])
+    l.new(tn.outputs['Color'], nm.inputs['Color']); l.new(nm.outputs['Normal'], b.inputs['Normal'])
+    l.new(tm.outputs['Alpha'], inv.inputs[1]); l.new(inv.outputs['Value'], b.inputs['Roughness'])
+    if 'Coat Weight' in b.inputs:
+        b.inputs['Coat Weight'].default_value = 0.0 if fin else 0.35; b.inputs['Coat Roughness'].default_value = 0.1
+    if fin:
+        l.new(tb.outputs['Alpha'], b.inputs['Alpha'])
+        if 'Transmission Weight' in b.inputs: b.inputs['Transmission Weight'].default_value = 0.25
+        try: m.surface_render_method = 'BLENDED'
+        except Exception: pass
+        try: m.use_backface_culling = False
+        except Exception: pass
+    elif 'Subsurface Weight' in b.inputs:
+        b.inputs['Subsurface Weight'].default_value = 0.1; b.inputs['Subsurface Radius'].default_value = (0.004, 0.002, 0.001)
+    return m
+
+mb = build_mat('M_Koi_Kohaku_01_Body', False)
+mf = build_mat('M_Koi_Kohaku_01_Fin', True)
+ob = bpy.data.objects.get('SK_Koi_Base')
+if ob:
+    ob.data.materials[0] = mb; ob.data.materials[1] = mf
+result = {'tex_dir': TEX_DIR, 'res': RES}
