@@ -38,18 +38,32 @@ def fbm(seed, base=8, oct=4):
         out += amp * vnoise(s, seed + i); amp *= 0.5; s *= 2
     return out
 
-# ---------------- scales (height field on the body) ----------------
-ROWS, COLS = 68.0, 38.0                      # scale rows per unit v, scales around the body
+# ---------------- scales: overlapping, staggered rows (reticulated net like real koi) ----------------
+# Each row is offset by half a scale. A point is covered by the scale of its own row and maybe by the
+# scale one row toward the head; the head-ward scale lies on top (scales overlap from head to tail),
+# so only the rear, free arc of every scale is visible. That arc draws the diamond-shaped net.
+ROWS, COLS = 66.0, 36.0                      # scale rows per unit v, scales around the body
+R = 0.78                                     # scale radius in cell units
 cy = v * ROWS
 row = np.floor(cy)
-cx = u * COLS + 0.5 * (row % 2)
-fx = (cx - np.floor(cx)) - 0.5
-fy = cy - row                                # 0 at the scale's free (rear) edge .. 1 under the next scale
-rr = np.sqrt((fx * 1.15) ** 2 + (fy * 0.9 + 0.05) ** 2)          # round scale whose free edge faces the tail
-dome = np.clip(np.cos(np.minimum(rr, 1.0) * math.pi / 2), 0, 1)
+def local(r):
+    cx = u * COLS - 0.5 * (r % 2)
+    fx = cx - np.round(cx)
+    fy = cy - (r + 0.5)                      # >0 toward the tail
+    return fx, fy
+fx0, fy0 = local(row - 1)
+fx1, fy1 = local(row)
+d0 = np.sqrt(fx0 ** 2 + fy0 ** 2) / R
+d1 = np.sqrt(fx1 ** 2 + fy1 ** 2) / R
+top = d0 < 1.0                               # head-ward scale covers this point
+fx = np.where(top, fx0, fx1); fy = np.where(top, fy0, fy1); d = np.where(top, d0, d1)
+# height: rises gently toward the free (rear) edge, then drops onto the next scale
+dome = np.clip((fy / R + 1) * 0.5, 0, 1) ** 1.5 * np.clip(1 - d ** 8, 0, 1)
 headfade = np.clip((t - 0.15) / 0.06, 0, 1)                       # koi heads have no scales
 scale_h = np.where(body, dome * headfade, 0.0)
-scale_edge = np.where(body, np.clip(1 - np.abs(rr - 0.62) / 0.08, 0, 1) * headfade, 0.0)
+# visible free edge: thin band just inside the rear arc
+edge_band = np.clip(1 - np.abs(d - 0.93) / 0.07, 0, 1) * (fy > -0.05 * R)
+scale_edge = np.where(body, edge_band * headfade, 0.0)
 
 # ---------------- hi (red) patches: crisp rear edge (kiwa), soft front edge (sashi) ----------------
 def hi_patch(cu, ct, ru, rt, seed):
@@ -81,12 +95,12 @@ col *= (1 - 0.06 * lat)[..., None]
 
 # ---------------- fins: rays + opacity fading to the edge ----------------
 rowf = np.clip((v - 0.72) / 0.28, 0, 1)                       # root 0 .. edge 1 (within each box)
-rays = 0.5 + 0.5 * np.cos(u * 2 * math.pi * 90)                 # fine rays across every fin box
+rays = 0.5 + 0.5 * np.cos(u * 2 * math.pi * 70)                 # fine rays across every fin box
 rays = rays ** 3
-fin_col = WHITE * (0.97 - 0.05 * rays[..., None]) + 0.02 * var
+fin_col = WHITE * (0.99 - 0.08 * rays[..., None]) + 0.02 * var
 col = np.where(fins[..., None], fin_col, col)
 alpha = np.ones_like(u)
-alpha = np.where(fins, np.clip(0.92 - 0.62 * rowf ** 1.3 + 0.12 * rays, 0.18, 1.0), alpha)
+alpha = np.where(fins, np.clip(0.97 - 0.42 * rowf ** 1.6 + 0.10 * rays, 0.35, 1.0), alpha)
 
 # ---------------- normal map ----------------
 h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0)
@@ -133,7 +147,7 @@ def build_mat(name, fin):
         b.inputs['Coat Weight'].default_value = 0.0 if fin else 0.35; b.inputs['Coat Roughness'].default_value = 0.1
     if fin:
         l.new(tb.outputs['Alpha'], b.inputs['Alpha'])
-        if 'Transmission Weight' in b.inputs: b.inputs['Transmission Weight'].default_value = 0.25
+        if 'Transmission Weight' in b.inputs: b.inputs['Transmission Weight'].default_value = 0.12
         try: m.surface_render_method = 'BLENDED'
         except Exception: pass
         try: m.use_backface_culling = False

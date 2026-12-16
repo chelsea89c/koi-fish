@@ -113,43 +113,49 @@ fin([(0, Y1 - 0.01, zt + 0.022), (0, Y1 - 0.01, zt - 0.022)],
     [(0, 0.215, zt + 0.06), (0, 0.272, zt + 0.078), (0, 0.255, zt + 0.03), (0, 0.232, zt),
      (0, 0.255, zt - 0.03), (0, 0.272, zt - 0.078), (0, 0.215, zt - 0.06)],
     5, 14, (0.0, 0.72, 0.30, 1.0))
-# dorsal (vertical, along back): long base from mid-back almost to the peduncle,
-# tall leading rays, then a slightly concave edge sloping down to the rear (real koi shape)
-DT = [0.34, 0.40, 0.47, 0.54, 0.61, 0.68, 0.74, 0.80]
+# dorsal (vertical): starts at the highest point of the back, tall leading rays with a rounded
+# front corner, then the edge slopes down toward the peduncle (Kodama anatomy reference)
+DT = [0.30, 0.35, 0.41, 0.48, 0.55, 0.62, 0.69, 0.76]
 dr = [bodypt(t, math.pi, 0.97) for t in DT]
-DH = [(0.040, 0.012), (0.044, 0.006), (0.034, 0.004), (0.025, 0.003), (0.018, 0.002),
-      (0.012, 0.0015), (0.007, 0.001), (0.0015, 0.0)]   # (height, backward sweep)
-de = [(0, r[1] + 0.012 + sw, r[2] + h) for r, (h, sw) in zip(dr, DH)]
-de[0] = (0, dr[0][1] + 0.016, dr[0][2] + 0.040)          # leading ray leans back
-fin(dr, de, 4, 14, (0.30, 0.72, 0.55, 1.0))
-# pectorals (spread sideways, drooping) – large, visible from above
+DH = [(0.050, 0.020), (0.058, 0.014), (0.052, 0.010), (0.042, 0.008), (0.032, 0.006),
+      (0.022, 0.004), (0.012, 0.002), (0.002, 0.0)]     # (height, backward sweep)
+de = [(0, r[1] + sw, r[2] + h) for r, (h, sw) in zip(dr, DH)]
+fin(dr, de, 4, 16, (0.30, 0.72, 0.55, 1.0))
+
+def fan(side, t0, t1, a, R, droop, sweep, rows, cols, box, spread=(-10, 115)):
+    """Rounded fan fin (pectoral / pelvic): short root on the body, rays radiating to a round edge."""
+    A = Vector(bodypt(t0, a, 0.95)); B = Vector(bodypt(t1, a, 0.95)); A.x *= side; B.x *= side
+    mid = (A + B) / 2
+    out = Vector((side * math.cos(math.radians(droop)), 0, -math.sin(math.radians(droop))))
+    back = Vector((0, 1, 0))
+    edge = []
+    k0, k1 = spread
+    for k in range(9):
+        th = math.radians(k0 + (k1 - k0) * k / 8)
+        r = R * (0.80 + 0.20 * math.sin(math.radians(k0 + (k1 - k0) * k / 8 + 10)))   # rounder, longest mid-fan
+        p = mid + (out * math.cos(th) + back * math.sin(th)) * r + back * sweep
+        edge.append(tuple(p))
+    edge = [tuple(A + out * 0.004)] + edge + [tuple(B)]
+    fin([tuple(A), tuple(B)], edge, rows, cols, box)
+
+# pectorals: big rounded fans behind the gills, low on the body, spread and drooping
 for side, box in ((1, (0.55, 0.72, 0.70, 1.0)), (-1, (0.70, 0.72, 0.85, 1.0))):
-    t0, t1 = 0.20, 0.25
-    a = math.pi * 0.28
-    A = Vector(bodypt(t0, a)); B = Vector(bodypt(t1, a)); A.x *= side; B.x *= side
-    o = lambda dx, dy, dz: (A.x + side * dx, A.y + dy, A.z + dz)
-    edge = [o(0.014, -0.006, -0.004), o(0.048, 0.004, -0.012), o(0.070, 0.030, -0.018),
-            o(0.066, 0.060, -0.020), o(0.040, 0.074, -0.016), tuple(B)]
-    fin([tuple(A), tuple(B)], edge, 4, 10, box)
-# pelvics (smaller, under belly)
+    fan(side, 0.20, 0.235, math.pi * 0.24, 0.072, 24, 0.016, 5, 14, box, (10, 125))
+# pelvics: smaller fans under the belly, pointing down and back
 for side, u in ((1, 0.85), (-1, 0.925)):
-    a = math.pi * 0.14
-    A = Vector(bodypt(0.52, a)); B = Vector(bodypt(0.56, a)); A.x *= side; B.x *= side
-    o = lambda dx, dy, dz: (A.x + side * dx, A.y + dy, A.z + dz)
-    fin([tuple(A), tuple(B)], [o(0.008, 0.004, -0.010), o(0.022, 0.022, -0.016), o(0.016, 0.038, -0.012), tuple(B)],
-        3, 6, (u, 0.72, u + 0.075, 0.86))
-# anal (vertical, small, rear belly)
-ar = [bodypt(t, 0.0, 0.97) for t in (0.74, 0.80, 0.85)]
-fin(ar, [(0, ypos(0.76), ar[0][2] - 0.020), (0, ypos(0.83), ar[1][2] - 0.016), (0, ypos(0.87), ar[2][2] - 0.002)],
+    fan(side, 0.52, 0.545, math.pi * 0.12, 0.030, 62, 0.006, 3, 8, (u, 0.72, u + 0.075, 0.86), (0, 110))
+# anal: small vertical fan near the tail
+ar = [bodypt(t, 0.0, 0.97) for t in (0.74, 0.78, 0.82)]
+fin(ar, [(0, ypos(0.75), ar[0][2] - 0.024), (0, ypos(0.81), ar[1][2] - 0.026), (0, ypos(0.86), ar[2][2] - 0.012)],
     2, 6, (0.85, 0.87, 1.0, 1.0))
 
 # ---------- mouth: fleshy lip ring, terminal and angled slightly down (protrusible koi mouth) ----------
 def mouth():
     tip = Vector((0, Y0, zc(0)))
-    c = tip + Vector((0, -0.0010, -0.0080))            # mouth sits at the front underside of the snout
-    nrm = Vector((0, -1, -0.40)).normalized()        # opening faces forward and a little down
+    c = tip + Vector((0, 0.0010, -0.0075))            # mouth sits at the front underside of the snout
+    nrm = Vector((0, -1, -0.65)).normalized()        # opening faces forward and a little down
     ax = Vector((1, 0, 0)); ay = nrm.cross(ax).normalized()
-    RX, RY, TR = 0.0078, 0.0042, 0.0021              # mouth half-width, half-height, lip thickness
+    RX, RY, TR = 0.0062, 0.0030, 0.0016              # mouth half-width, half-height, lip thickness
     U, V = 20, 8
     grid = []
     for i in range(U):
@@ -168,7 +174,7 @@ def mouth():
             add_face([grid[i][j], grid[i2][j], grid[i2][j2], grid[i][j2]],
                      [(0.02, 0.004), (0.03, 0.004), (0.03, 0.008), (0.02, 0.008)], 0)
     # dark throat, recessed inside the lips
-    inner = [bm.verts.new(c + ax * (RX * 0.85 * math.cos(2 * math.pi * i / U)) + ay * (RY * 0.8 * math.sin(2 * math.pi * i / U)) + nrm * 0.0008)
+    inner = [bm.verts.new(c + ax * (RX * 0.85 * math.cos(2 * math.pi * i / U)) + ay * (RY * 0.55 * math.sin(2 * math.pi * i / U)) + nrm * 0.0008)
              for i in range(U)]
     back = bm.verts.new(c - nrm * 0.003)
     for i in range(U):
@@ -200,10 +206,14 @@ scene.collection.objects.link(obj)
 # eyes (separate small spheres, joined)
 eyes = []
 for side in (1, -1):
-    t = 0.10
-    p = Vector(bodypt(t, math.pi * 0.56, 0.97)); p.x *= side
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6, radius=0.0055, location=p)
+    t, ea = 0.105, math.pi * 0.55
+    p = Vector(bodypt(t, ea, 0.99)); p.x *= side
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.0058, location=p)
     e = bpy.context.active_object; e.name = 'eye'; eyes.append(e)
+    # flattened dome (koi eyes sit almost flush), squashed along the body's outward normal
+    phi = math.atan2(math.cos(ea), side * math.sin(ea))
+    e.rotation_euler = (0, phi, 0); e.scale = (0.45, 1, 1)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
 
 # materials
 def mat(name, col, alpha=1.0):
