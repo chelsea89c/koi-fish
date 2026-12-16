@@ -152,10 +152,10 @@ fin(ar, [(0, ypos(0.75), ar[0][2] - 0.024), (0, ypos(0.81), ar[1][2] - 0.026), (
 # ---------- mouth: fleshy lip ring, terminal and angled slightly down (protrusible koi mouth) ----------
 def mouth():
     tip = Vector((0, Y0, zc(0)))
-    c = tip + Vector((0, 0.0010, -0.0075))            # mouth sits at the front underside of the snout
-    nrm = Vector((0, -1, -0.65)).normalized()        # opening faces forward and a little down
+    c = tip + Vector((0, -0.0045, -0.0085))           # mouth sits at the front underside of the snout, lips stand proud
+    nrm = Vector((0, -1, -0.55)).normalized()        # opening faces forward and a little down
     ax = Vector((1, 0, 0)); ay = nrm.cross(ax).normalized()
-    RX, RY, TR = 0.0062, 0.0030, 0.0016              # mouth half-width, half-height, lip thickness
+    RX, RY, TR = 0.0098, 0.0066, 0.0027              # round, open 'O' mouth with thick fleshy lips (Obsidian photo)
     U, V = 20, 8
     grid = []
     for i in range(U):
@@ -174,11 +174,11 @@ def mouth():
             add_face([grid[i][j], grid[i2][j], grid[i2][j2], grid[i][j2]],
                      [(0.02, 0.004), (0.03, 0.004), (0.03, 0.008), (0.02, 0.008)], 0)
     # dark throat, recessed inside the lips
-    inner = [bm.verts.new(c + ax * (RX * 0.85 * math.cos(2 * math.pi * i / U)) + ay * (RY * 0.55 * math.sin(2 * math.pi * i / U)) + nrm * 0.0008)
+    inner = [bm.verts.new(c + ax * (RX * 0.80 * math.cos(2 * math.pi * i / U)) + ay * (RY * 0.75 * math.sin(2 * math.pi * i / U)) + nrm * 0.0006)
              for i in range(U)]
-    back = bm.verts.new(c - nrm * 0.003)
+    back = bm.verts.new(c - nrm * 0.006)
     for i in range(U):
-        add_face([inner[(i + 1) % U], inner[i], back], [(0.021, 0.001), (0.029, 0.001), (0.025, 0.009)], 2)
+        add_face([inner[(i + 1) % U], inner[i], back], [(0.01, 0.01), (0.03, 0.01), (0.02, 0.03)], 2)   # dark corner of T_Koi_Eye
     return c, ax, ay, nrm, RX, RY
 MC, MAX, MAY, MN, MRX, MRY = mouth()
 
@@ -198,22 +198,38 @@ for side in (1, -1):
     m2 = MC + MAX * (side * MRX * 1.12)
     cone(tuple(m2), tuple(m2 + Vector((side * 0.005, 0.002, -0.008))), 0.0006, (0.0, 0.0, 0.01, 0.01))
 
+# ---------- eyes: bulging domes, pole along the outward normal, planar UV onto T_Koi_Eye ----------
+# Texture (tex_eye.py): black pupil, white-silver iris ring, thin dark rim, pale skin outside.
+def eye(side):
+    t, ea = 0.105, math.pi * 0.55
+    p = Vector(bodypt(t, ea, 0.99)); p.x *= side
+    n = Vector((side * math.sin(ea) / halfw(t), -0.12 / halfw(t), -math.cos(ea) / halfh(t))).normalized()
+    a1 = n.cross(Vector((0, 0, 1))).normalized(); a2 = n.cross(a1).normalized()
+    R, SQ, RINGS, SEGS = 0.0085, 0.62, 8, 20
+    def pt(th, ph):
+        return p + n * (math.cos(th) * R * SQ) + (a1 * math.cos(ph) + a2 * math.sin(ph)) * (math.sin(th) * R)
+    def puv(th, ph):
+        r = 0.5 * math.sin(th) if th <= math.pi / 2 else 0.5
+        return (0.5 + r * math.cos(ph), 0.5 + r * math.sin(ph))
+    ths = [math.pi * 0.56 * k / RINGS for k in range(RINGS + 1)]          # front pole .. a little past the equator
+    top = bm.verts.new(pt(0, 0))
+    grid = [[bm.verts.new(pt(th, 2 * math.pi * j / SEGS)) for j in range(SEGS)] for th in ths[1:]]
+    for j in range(SEGS):
+        j2 = (j + 1) % SEGS
+        ph1, ph2 = 2 * math.pi * j / SEGS, 2 * math.pi * (j + 1) / SEGS
+        f = [top, grid[0][j], grid[0][j2]]
+        add_face(f if side > 0 else f[::-1], [puv(0, 0), puv(ths[1], ph1), puv(ths[1], ph2)][:: (1 if side > 0 else -1)], 2)
+        for k in range(RINGS - 1):
+            q = [grid[k][j], grid[k + 1][j], grid[k + 1][j2], grid[k][j2]]
+            uvq = [puv(ths[k + 1], ph1), puv(ths[k + 2], ph1), puv(ths[k + 2], ph2), puv(ths[k + 1], ph2)]
+            add_face(q if side > 0 else q[::-1], uvq if side > 0 else uvq[::-1], 2)
+for side in (1, -1):
+    eye(side)
+
 me = bpy.data.meshes.new('SK_Koi_Base')
 bm.to_mesh(me); bm.free()
 obj = bpy.data.objects.new('SK_Koi_Base', me)
 scene.collection.objects.link(obj)
-
-# eyes (separate small spheres, joined)
-eyes = []
-for side in (1, -1):
-    t, ea = 0.105, math.pi * 0.55
-    p = Vector(bodypt(t, ea, 0.99)); p.x *= side
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.0058, location=p)
-    e = bpy.context.active_object; e.name = 'eye'; eyes.append(e)
-    # flattened dome (koi eyes sit almost flush), squashed along the body's outward normal
-    phi = math.atan2(math.cos(ea), side * math.sin(ea))
-    e.rotation_euler = (0, phi, 0); e.scale = (0.45, 1, 1)
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
 
 # materials
 def mat(name, col, alpha=1.0):
@@ -224,14 +240,7 @@ def mat(name, col, alpha=1.0):
     return m
 mb, mf, mev = mat('M_Koi_Body', (0.72, 0.72, 0.70)), mat('M_Koi_Fin', (0.80, 0.80, 0.78), 0.85), mat('M_Koi_Eye', (0.03, 0.03, 0.03))
 obj.data.materials.append(mb); obj.data.materials.append(mf); obj.data.materials.append(mev)
-for e in eyes:
-    e.data.materials.clear(); e.data.materials.append(mev)
-    for lp in e.data.uv_layers.active.data: lp.uv = (lp.uv.x * 0.01 + 0.02, lp.uv.y * 0.01)
-
-bpy.ops.object.select_all(action='DESELECT')
-for e in eyes: e.select_set(True)
-obj.select_set(True); bpy.context.view_layer.objects.active = obj
-bpy.ops.object.join()
+bpy.ops.object.select_all(action='DESELECT'); obj.select_set(True); bpy.context.view_layer.objects.active = obj
 
 # merge accidental duplicates, smooth
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
