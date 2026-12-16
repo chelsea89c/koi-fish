@@ -1,8 +1,10 @@
 import bpy, bmesh, math, sys
 from mathutils import Vector
 
-OUT = sys.argv[-1] if sys.argv[-1].startswith('/') else '/home/user/out'
-bpy.ops.wm.read_factory_settings(use_empty=True)
+KOI_LIVE = globals().get('KOI_LIVE', False)
+OUT = globals().get('OUT', sys.argv[-1] if sys.argv[-1].startswith('/') else '/home/user/out')
+if not KOI_LIVE:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'; scene.unit_settings.scale_length = 1.0
 
@@ -195,6 +197,7 @@ obj.data.update()
 tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 dims = tuple(round(d, 3) for d in obj.dimensions)
 print('TRIS', tris, 'DIMS', dims)
-bpy.ops.wm.save_as_mainfile(filepath=OUT + '/SK_Koi_Base.blend')
-bpy.ops.export_scene.fbx(filepath=OUT + '/SK_Koi_Base.fbx', use_selection=False, apply_scale_options='FBX_SCALE_ALL',
-                         axis_forward='-Z', axis_up='Y', mesh_smooth_type='FACE', add_leaf_bones=False)
+if not KOI_LIVE:
+    bpy.ops.wm.save_as_mainfile(filepath=OUT + '/SK_Koi_Base.blend')
+    bpy.ops.export_scene.fbx(filepath=OUT + '/SK_Koi_Base.fbx', use_selection=False, apply_scale_options='FBX_SCALE_ALL',
+                             axis_forward='-Z', axis_up='Y', mesh_smooth_type='FACE', add_leaf_bones=False)
