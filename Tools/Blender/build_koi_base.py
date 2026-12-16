@@ -106,11 +106,15 @@ fin([(0, Y1 - 0.01, zt + 0.022), (0, Y1 - 0.01, zt - 0.022)],
     [(0, 0.215, zt + 0.06), (0, 0.272, zt + 0.078), (0, 0.255, zt + 0.03), (0, 0.232, zt),
      (0, 0.255, zt - 0.03), (0, 0.272, zt - 0.078), (0, 0.215, zt - 0.06)],
     5, 14, (0.0, 0.72, 0.30, 1.0))
-# dorsal (vertical, along back)
-dr = [bodypt(t, math.pi, 0.97) for t in (0.36, 0.5, 0.64, 0.78)]
-de = [(0, ypos(0.38), dr[0][2] + 0.032), (0, ypos(0.5), dr[1][2] + 0.03),
-      (0, ypos(0.66), dr[2][2] + 0.022), (0, ypos(0.80), dr[3][2] + 0.004)]
-fin(dr, de, 3, 10, (0.30, 0.72, 0.55, 1.0))
+# dorsal (vertical, along back): long base from mid-back almost to the peduncle,
+# tall leading rays, then a slightly concave edge sloping down to the rear (real koi shape)
+DT = [0.34, 0.40, 0.47, 0.54, 0.61, 0.68, 0.74, 0.80]
+dr = [bodypt(t, math.pi, 0.97) for t in DT]
+DH = [(0.040, 0.012), (0.044, 0.006), (0.034, 0.004), (0.025, 0.003), (0.018, 0.002),
+      (0.012, 0.0015), (0.007, 0.001), (0.0015, 0.0)]   # (height, backward sweep)
+de = [(0, r[1] + 0.012 + sw, r[2] + h) for r, (h, sw) in zip(dr, DH)]
+de[0] = (0, dr[0][1] + 0.016, dr[0][2] + 0.040)          # leading ray leans back
+fin(dr, de, 4, 14, (0.30, 0.72, 0.55, 1.0))
 # pectorals (spread sideways, drooping) – large, visible from above
 for side, box in ((1, (0.55, 0.72, 0.70, 1.0)), (-1, (0.70, 0.72, 0.85, 1.0))):
     t0, t1 = 0.20, 0.25
