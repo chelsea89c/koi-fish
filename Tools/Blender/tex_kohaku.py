@@ -42,7 +42,7 @@ def fbm(seed, base=8, oct=4):
 # Each row is offset by half a scale. A point is covered by the scale of its own row and maybe by the
 # scale one row toward the head; the head-ward scale lies on top (scales overlap from head to tail),
 # so only the rear, free arc of every scale is visible. That arc draws the diamond-shaped net.
-ROWS, COLS = 66.0, 36.0                      # scale rows per unit v, scales around the body
+ROWS, COLS = 40.0, 24.0                      # large, clearly readable scales (reference photo)                      # scale rows per unit v, scales around the body
 R = 0.78                                     # scale radius in cell units
 cy = v * ROWS
 row = np.floor(cy)
@@ -62,7 +62,14 @@ dome = np.clip((fy / R + 1) * 0.5, 0, 1) ** 1.5 * np.clip(1 - d ** 8, 0, 1)
 headfade = np.clip((t - 0.15) / 0.06, 0, 1)                       # koi heads have no scales
 scale_h = np.where(body, dome * headfade, 0.0)
 # visible free edge: thin band just inside the rear arc
-edge_band = np.clip(1 - np.abs(d - 0.93) / 0.07, 0, 1) * (fy > -0.05 * R)
+edge_band = np.clip(1 - np.abs(d - 0.92) / 0.08, 0, 1) * (fy > -0.05 * R)
+# head details: gill cover (operculum) = a curved groove behind the eye, and a nostril in front of it
+side_u = np.minimum(np.abs(u - 0.275), np.abs(u - 0.725))      # distance to each flank's eye line
+gill_t = 0.205 - 0.18 * side_u ** 2 / 0.06                    # crescent, bowed toward the tail at mid-flank
+gill = np.exp(-((t - gill_t) / 0.006) ** 2) * (side_u < 0.20) * np.clip(1 - side_u / 0.20, 0, 1) ** 0.5
+nos = np.zeros_like(u)
+for nu in (0.33, 0.67):
+    nos = np.maximum(nos, np.exp(-(((u - nu) / 0.008) ** 2 + ((t - 0.068) / 0.006) ** 2)))
 scale_edge = np.where(body, edge_band * headfade, 0.0)
 
 # ---------------- hi (red) patches: crisp rear edge (kiwa), soft front edge (sashi) ----------------
@@ -86,12 +93,13 @@ hi = hi * (1 - belly)
 WHITE = np.array([0.93, 0.915, 0.875], np.float32)
 RED = np.array([0.74, 0.07, 0.035], np.float32)
 var = fbm(5, 6)[..., None]
-white = WHITE * (0.96 + 0.06 * var) - 0.015 * scale_edge[..., None]
+white = WHITE * (0.96 + 0.06 * var) - 0.07 * scale_edge[..., None]
 red = RED * (0.88 + 0.22 * var) * (1 - 0.10 * scale_edge[..., None]) + np.array([0.05, 0.0, 0.0]) * scale_h[..., None]
 col = white * (1 - hi[..., None]) + red * hi[..., None]
 # faint lateral line + slightly darker back of the head
 lat = np.exp(-((np.abs(u - 0.5) - 0.25) / 0.004) ** 2) * body * (t > 0.15) * (t < 0.95)
 col *= (1 - 0.06 * lat)[..., None]
+col = col * (1 - (0.10 * gill + 0.55 * nos) * body)[..., None]   # faint gill-cover shadow, dark nostril
 
 # ---------------- fins: rays + opacity fading to the edge ----------------
 rowf = np.clip((v - 0.72) / 0.28, 0, 1)                       # root 0 .. edge 1 (within each box)
@@ -103,9 +111,9 @@ alpha = np.ones_like(u)
 alpha = np.where(fins, np.clip(0.97 - 0.42 * rowf ** 1.6 + 0.10 * rays, 0.35, 1.0), alpha)
 
 # ---------------- normal map ----------------
-h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0)
+h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0) - 0.6 * gill * body - 0.5 * nos * body
 gy, gx = np.gradient(h)
-s = 1.6
+s = 2.2
 nx, ny, nz = -gx * s * RES / 512, -gy * s * RES / 512, np.ones_like(h)
 ln = np.sqrt(nx ** 2 + ny ** 2 + nz ** 2)
 normal = np.stack([nx / ln, ny / ln, nz / ln], -1) * 0.5 + 0.5

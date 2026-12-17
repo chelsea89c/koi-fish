@@ -26,11 +26,11 @@ def _halfw(t):
     return W * (1 - 0.84 * x ** 1.5)
 
 def halfh(t):  # taller than wide, slightly
-    return (1.05 + 0.15 * min(1, t / 0.4)) * halfw(t)
+    return (1.12 + 0.30 * min(1, t / 0.35)) * halfw(t)   # deeper body, high back (reference photo)
 
 def zc(t):     # back line higher than belly; head slopes down to the snout
     d = max(0.0, 1 - t / 0.16)
-    return 0.12 * halfh(t) - 0.010 * d * d
+    return 0.16 * halfh(t) - 0.014 * d * d      # forehead slopes down to a blunt snout
 
 def ypos(t): return Y0 + (Y1 - Y0) * t
 
@@ -140,7 +140,7 @@ def fan(side, t0, t1, a, R, droop, sweep, rows, cols, box, spread=(-10, 115)):
 
 # pectorals: big rounded fans behind the gills, low on the body, spread and drooping
 for side, box in ((1, (0.55, 0.72, 0.70, 1.0)), (-1, (0.70, 0.72, 0.85, 1.0))):
-    fan(side, 0.20, 0.235, math.pi * 0.24, 0.072, 24, 0.016, 5, 14, box, (10, 125))
+    fan(side, 0.20, 0.235, math.pi * 0.24, 0.084, 26, 0.018, 7, 20, box, (10, 125))
 # pelvics: smaller fans under the belly, pointing down and back
 for side, u in ((1, 0.85), (-1, 0.925)):
     fan(side, 0.52, 0.545, math.pi * 0.12, 0.030, 62, 0.006, 3, 8, (u, 0.72, u + 0.075, 0.86), (0, 110))
@@ -194,9 +194,9 @@ def cone(base, tip, r, box):
 for side in (1, -1):
     # short upper pair on the upper lip, longer pair at the mouth corners
     m = MC + MAX * (side * MRX * 0.75) + MAY * (MRY * 1.05)
-    cone(tuple(m), tuple(m + Vector((side * 0.003, -0.002, -0.004))), 0.0005, (0.0, 0.0, 0.01, 0.01))
+    cone(tuple(m), tuple(m + Vector((side * 0.004, -0.003, -0.007))), 0.0006, (0.0, 0.0, 0.01, 0.01))
     m2 = MC + MAX * (side * MRX * 1.12)
-    cone(tuple(m2), tuple(m2 + Vector((side * 0.005, 0.002, -0.008))), 0.0006, (0.0, 0.0, 0.01, 0.01))
+    cone(tuple(m2), tuple(m2 + Vector((side * 0.008, 0.006, -0.016))), 0.0008, (0.0, 0.0, 0.01, 0.01))   # long corner barbels
 
 # ---------- eyes: bulging domes, pole along the outward normal, planar UV onto T_Koi_Eye ----------
 # Texture (tex_eye.py): black pupil, white-silver iris ring, thin dark rim, pale skin outside.
@@ -205,7 +205,7 @@ def eye(side):
     p = Vector(bodypt(t, ea, 0.99)); p.x *= side
     n = Vector((side * math.sin(ea) / halfw(t), -0.12 / halfw(t), -math.cos(ea) / halfh(t))).normalized()
     a1 = n.cross(Vector((0, 0, 1))).normalized(); a2 = n.cross(a1).normalized()
-    R, SQ, RINGS, SEGS = 0.0085, 0.62, 8, 20
+    R, SQ, RINGS, SEGS = 0.0100, 0.62, 8, 20
     def pt(th, ph):
         return p + n * (math.cos(th) * R * SQ) + (a1 * math.cos(ph) + a2 * math.sin(ph)) * (math.sin(th) * R)
     def puv(th, ph):
