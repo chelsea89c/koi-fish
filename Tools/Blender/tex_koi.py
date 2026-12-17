@@ -37,7 +37,8 @@ def vnoise(scale, seed, sx=None):
     xs = u * sx; ys = v * scale
     x0 = xs.astype(np.int32); y0 = ys.astype(np.int32); fx = xs - x0; fy = ys - y0
     fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
-    a = n[y0, x0]; b = n[y0, x0 + 1]; c = n[y0 + 1, x0]; d = n[y0 + 1, x0 + 1]
+    x0 = x0 % sx; x1 = (x0 + 1) % sx                       # wrap around the body: no seam at u = 0 / 1
+    a = n[y0, x0]; b = n[y0, x1]; c = n[y0 + 1, x0]; d = n[y0 + 1, x1]
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
 
 def fbm(seed, base=8, oct=4):
@@ -81,8 +82,8 @@ scale_edge = np.where(body, edge_band * headfade, 0.0)
 
 var = fbm(5, 6)[..., None]
 # rays: thin bony rays running root -> edge, splitting in two near the free edge (like real koi fins)
-_r1 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 110)) ** 6
-_r2 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 220)) ** 6
+_r1 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 110)) ** 4
+_r2 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 220)) ** 4
 _split = np.clip((rowf - 0.55) / 0.25, 0, 1)
 rays = _r1 * (1 - _split) + _r2 * _split
 sheen = (0.035 * scale_h * (0.6 + 0.8 * scale_rnd))[..., None]          # lighter scale centres
@@ -98,7 +99,7 @@ def blob(cu, ct, ru, rt, seed, soft_front=0.10, soft_back=0.03, warp=0.35):
     m = np.clip((1 - dd) / soft, 0, 1)
     return np.where(front, m * (1 - 0.45 * scale_edge * (1 - m)), m) * body
 
-WHITE = np.array([0.93, 0.915, 0.875], np.float32)
+WHITE = np.array([0.87, 0.86, 0.82], np.float32)      # lookdev: under 0.9 so scales keep their shape
 
 if VARIETY == 'Showa':
     # Showa Sanshoku: sumi (black) is the base colour and wraps down past the lateral line;
@@ -138,7 +139,7 @@ if VARIETY == 'Showa':
     col = white_c * (1 - hi[..., None]) + red_c * hi[..., None]
     col = col * (1 - sumi_all[..., None]) + sumi_c * sumi_all[..., None]
     # fins: white with faint rays; motoguro on the pectorals; sumi streaks at the dorsal and tail roots
-    MEMB = np.array([0.88, 0.91, 0.93], np.float32)
+    MEMB = np.array([0.83, 0.86, 0.88], np.float32)
     fin_col = MEMB * (1 - rays[..., None]) + WHITE * 1.03 * rays[..., None] + 0.02 * var
     pect = fins & (u >= 0.55) & (u < 0.85)
     moto = np.where(pect, np.clip((0.45 - rowf) / 0.12 + 0.25 * (vnoise(9, 41) - 0.5), 0, 1), 0)
@@ -150,7 +151,7 @@ if VARIETY == 'Showa':
     fin_col = fin_col * (1 - finsumi) + SUMI * 1.2 * finsumi
     col = np.where(fins[..., None], fin_col, col)
     metal = np.zeros_like(u)
-    smooth = np.where(body, 0.64 - 0.20 * scale_edge + 0.06 * scale_h * scale_rnd - 0.05 * var[..., 0] + 0.06 * sumi_all, 0.60)
+    smooth = np.where(body, 0.56 - 0.18 * scale_edge + 0.06 * scale_h * scale_rnd - 0.05 * var[..., 0] + 0.06 * sumi_all, 0.50)
     fin_alpha_base = 0.80
 else:
     # Ogon Yamabuki: one solid metallic yellow-gold, brightest along the back, clean head,
@@ -168,21 +169,30 @@ else:
     fin_col = (GOLD * 0.92) * (1 - rays[..., None]) + GOLD * 1.04 * rays[..., None] + 0.02 * var
     col = np.where(fins[..., None], fin_col, col)
     metal = np.where(body, 0.62 - 0.12 * belly_l, 0.40)
-    smooth = np.where(body, 0.80 - 0.10 * scale_edge - 0.04 * var[..., 0], 0.65)
+    smooth = np.where(body, 0.74 - 0.10 * scale_edge - 0.04 * var[..., 0], 0.55)
     fin_alpha_base = 0.84
 
 # faint lateral line
 lat = np.exp(-((np.abs(u - 0.5) - 0.25) / 0.004) ** 2) * body * (t > 0.15) * (t < 0.95)
 col = col * (1 - 0.06 * lat)[..., None]
-col = col * (1 - (0.10 * gill + 0.55 * nos) * body)[..., None]   # faint gill-cover shadow, dark nostril
+col = col * (1 - (0.04 * gill + 0.30 * nos) * body)[..., None]   # faint gill-cover shadow, dark nostril
 
 alpha = np.ones_like(u)
+# leading ray (creature-artist): the first ray of the pectoral and dorsal fins is thick and opaque,
+# and the fleshy fin root is opaque before the membrane clears toward the edge
+lead = np.zeros_like(u)
+for u0 in (0.30, 0.55, 0.70):                                   # dorsal, right and left pectoral boxes start at the front ray
+    lead = np.maximum(lead, np.exp(-((u - u0 - 0.004) / 0.006) ** 2) * (u >= u0))
+lead = np.where(fins, lead * np.clip(1.15 - rowf, 0, 1), 0)
+froot = np.where(fins, np.clip(1 - rowf / 0.10, 0, 1), 0)
 alpha = np.where(fins, np.clip(fin_alpha_base - 0.58 * rowf ** 1.3 + 0.30 * rays * (1 - 0.5 * rowf), 0.16, 1.0), alpha)
+alpha = np.where(fins, np.maximum(alpha, np.maximum(0.95 * lead, froot)), alpha)
+col = np.where(fins[..., None], col * (1 - 0.25 * lead[..., None]) + col.max(-1, keepdims=True) * 0.25 * lead[..., None], col)
 if VARIETY == 'Showa':
     alpha = np.where(fins, np.maximum(alpha, finsumi[..., 0] * 0.95), alpha)   # black fin roots are opaque
 
 # ---------------- normal map ----------------
-h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0) - 0.6 * gill * body - 0.5 * nos * body
+h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0) + 0.35 * lead - 0.9 * gill * body - 0.7 * nos * body
 gy, gx = np.gradient(h)
 s = 2.2
 nx, ny, nz = -gx * s * RES / 512, -gy * s * RES / 512, np.ones_like(h)
@@ -223,7 +233,7 @@ def build_mat(name, fin):
     l.new(tm.outputs['Alpha'], inv.inputs[1]); l.new(inv.outputs['Value'], b.inputs['Roughness'])
     l.new(tm.outputs['Color'], sep.inputs['Color']); l.new(sep.outputs[0], b.inputs['Metallic'])
     if 'Coat Weight' in b.inputs:
-        b.inputs['Coat Weight'].default_value = 0.0 if fin else 0.22; b.inputs['Coat Roughness'].default_value = 0.1
+        b.inputs['Coat Weight'].default_value = 0.0 if fin else 0.30; b.inputs['Coat Roughness'].default_value = 0.1
     if fin:
         l.new(tb.outputs['Alpha'], b.inputs['Alpha'])
         if 'Transmission Weight' in b.inputs: b.inputs['Transmission Weight'].default_value = 0.25

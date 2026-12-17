@@ -29,7 +29,8 @@ def vnoise(scale, seed, sx=None):
     xs = u * sx; ys = v * scale
     x0 = xs.astype(np.int32); y0 = ys.astype(np.int32); fx = xs - x0; fy = ys - y0
     fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
-    a = n[y0, x0]; b = n[y0, x0 + 1]; c = n[y0 + 1, x0]; d = n[y0 + 1, x0 + 1]
+    x0 = x0 % sx; x1 = (x0 + 1) % sx                       # wrap around the body: no seam at u = 0 / 1
+    a = n[y0, x0]; b = n[y0, x1]; c = n[y0 + 1, x0]; d = n[y0 + 1, x1]
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
 
 def fbm(seed, base=8, oct=4):
@@ -95,7 +96,7 @@ hi = np.maximum.reduce([hi_patch(0.5, 0.055, 0.11, 0.045, 1),
 belly = np.clip((np.abs(u - 0.5) - 0.30) / 0.06, 0, 1)
 hi = hi * (1 - belly)
 
-WHITE = np.array([0.93, 0.915, 0.875], np.float32)
+WHITE = np.array([0.87, 0.86, 0.82], np.float32)      # lookdev: under 0.9 so scales keep their shape
 RED = np.array([0.78, 0.055, 0.03], np.float32)
 var = fbm(5, 6)[..., None]
 sheen = (0.035 * scale_h * (0.6 + 0.8 * scale_rnd))[..., None]          # lighter scale centres
@@ -106,23 +107,32 @@ col = white * (1 - hi[..., None]) + red * hi[..., None]
 # faint lateral line + slightly darker back of the head
 lat = np.exp(-((np.abs(u - 0.5) - 0.25) / 0.004) ** 2) * body * (t > 0.15) * (t < 0.95)
 col *= (1 - 0.06 * lat)[..., None]
-col = col * (1 - (0.10 * gill + 0.55 * nos) * body)[..., None]   # faint gill-cover shadow, dark nostril
+col = col * (1 - (0.04 * gill + 0.30 * nos) * body)[..., None]   # faint gill-cover shadow, dark nostril
 
 # ---------------- fins: rays + opacity fading to the edge ----------------
 rowf = np.clip((v - 0.72) / 0.28, 0, 1)                       # root 0 .. edge 1 (within each box)
 # rays: thin bony rays running root -> edge, splitting in two near the free edge (like real koi fins)
-r1 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 110)) ** 6
-r2 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 220)) ** 6
+r1 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 110)) ** 4
+r2 = (0.5 + 0.5 * np.cos(u * 2 * math.pi * 220)) ** 4
 split = np.clip((rowf - 0.55) / 0.25, 0, 1)
 rays = r1 * (1 - split) + r2 * split
-MEMB = np.array([0.88, 0.91, 0.93], np.float32)                  # clear, faintly cool membrane
+MEMB = np.array([0.83, 0.86, 0.88], np.float32)                  # clear, faintly cool membrane
 fin_col = MEMB * (1 - rays[..., None]) + WHITE * 1.03 * rays[..., None] + 0.02 * var
 col = np.where(fins[..., None], fin_col, col)
 alpha = np.ones_like(u)
+# leading ray (creature-artist): the first ray of the pectoral and dorsal fins is thick and opaque,
+# and the fleshy fin root is opaque before the membrane clears toward the edge
+lead = np.zeros_like(u)
+for u0 in (0.30, 0.55, 0.70):                                   # dorsal, right and left pectoral boxes start at the front ray
+    lead = np.maximum(lead, np.exp(-((u - u0 - 0.004) / 0.006) ** 2) * (u >= u0))
+lead = np.where(fins, lead * np.clip(1.15 - rowf, 0, 1), 0)
+froot = np.where(fins, np.clip(1 - rowf / 0.10, 0, 1), 0)
 alpha = np.where(fins, np.clip(0.80 - 0.58 * rowf ** 1.3 + 0.30 * rays * (1 - 0.5 * rowf), 0.16, 1.0), alpha)
+alpha = np.where(fins, np.maximum(alpha, np.maximum(0.95 * lead, froot)), alpha)
+col = np.where(fins[..., None], col * (1 - 0.25 * lead[..., None]) + col.max(-1, keepdims=True) * 0.25 * lead[..., None], col)
 
 # ---------------- normal map ----------------
-h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0) - 0.6 * gill * body - 0.5 * nos * body
+h = scale_h * 1.0 + 0.15 * np.where(fins, rays * (1 - rowf), 0) + 0.35 * lead - 0.9 * gill * body - 0.7 * nos * body
 gy, gx = np.gradient(h)
 s = 2.2
 nx, ny, nz = -gx * s * RES / 512, -gy * s * RES / 512, np.ones_like(h)
@@ -130,7 +140,7 @@ ln = np.sqrt(nx ** 2 + ny ** 2 + nz ** 2)
 normal = np.stack([nx / ln, ny / ln, nz / ln], -1) * 0.5 + 0.5
 
 # ---------------- mask: R metallic, A smoothness ----------------
-smooth = np.where(body, 0.64 - 0.20 * scale_edge + 0.06 * scale_h * scale_rnd - 0.05 * var[..., 0], 0.60)
+smooth = np.where(body, 0.56 - 0.18 * scale_edge + 0.06 * scale_h * scale_rnd - 0.05 * var[..., 0], 0.50)
 mask = np.zeros((RES, RES, 4), np.float32); mask[..., 3] = smooth
 
 def save(name, rgb, a=None, colorspace='sRGB'):
@@ -163,7 +173,7 @@ def build_mat(name, fin):
     l.new(tn.outputs['Color'], nm.inputs['Color']); l.new(nm.outputs['Normal'], b.inputs['Normal'])
     l.new(tm.outputs['Alpha'], inv.inputs[1]); l.new(inv.outputs['Value'], b.inputs['Roughness'])
     if 'Coat Weight' in b.inputs:
-        b.inputs['Coat Weight'].default_value = 0.0 if fin else 0.22; b.inputs['Coat Roughness'].default_value = 0.1
+        b.inputs['Coat Weight'].default_value = 0.0 if fin else 0.30; b.inputs['Coat Roughness'].default_value = 0.1
     if fin:
         l.new(tb.outputs['Alpha'], b.inputs['Alpha'])
         if 'Transmission Weight' in b.inputs: b.inputs['Transmission Weight'].default_value = 0.25
