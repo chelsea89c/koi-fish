@@ -152,7 +152,7 @@ fin(ar, [(0, ypos(0.75), ar[0][2] - 0.024), (0, ypos(0.81), ar[1][2] - 0.026), (
 # ---------- mouth: fleshy lip ring, terminal and angled slightly down (protrusible koi mouth) ----------
 def mouth():
     tip = Vector((0, Y0, zc(0)))
-    c = tip + Vector((0, -0.0045, -0.0085))           # mouth sits at the front underside of the snout, lips stand proud
+    c = tip + Vector((0, -0.0005, -0.0085))           # mouth at the front underside of the snout; lips half sunk into the snout
     nrm = Vector((0, -1, -0.55)).normalized()        # opening faces forward and a little down
     ax = Vector((1, 0, 0)); ay = nrm.cross(ax).normalized()
     RX, RY, TR = 0.0098, 0.0066, 0.0027              # round, open 'O' mouth with thick fleshy lips (Obsidian photo)
@@ -173,6 +173,14 @@ def mouth():
             # lips sample the white, scale-free snout area of the body texture
             add_face([grid[i][j], grid[i2][j], grid[i2][j2], grid[i][j2]],
                      [(0.02, 0.004), (0.03, 0.004), (0.03, 0.008), (0.02, 0.008)], 0)
+    # lip skirt: joins the back of the lips to the snout, so the lips grow out of the head with no gap
+    skirt = [bm.verts.new(c - nrm * 0.010 + ax * (RX * 1.12 * math.cos(2 * math.pi * i / U)) + ay * (RY * 1.2 * math.sin(2 * math.pi * i / U)))
+             for i in range(U)]
+    jb = V - 1                                       # lip row facing outward and back
+    for i in range(U):
+        i2 = (i + 1) % U
+        add_face([grid[i][jb], grid[i2][jb], skirt[i2], skirt[i]],
+                 [(0.02, 0.004), (0.03, 0.004), (0.03, 0.008), (0.02, 0.008)], 0)
     # dark throat, recessed inside the lips
     inner = [bm.verts.new(c + ax * (RX * 0.80 * math.cos(2 * math.pi * i / U)) + ay * (RY * 0.75 * math.sin(2 * math.pi * i / U)) + nrm * 0.0006)
              for i in range(U)]
